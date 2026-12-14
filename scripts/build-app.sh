@@ -3,8 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release --arch arm64 --arch x86_64
-BIN=".build/apple/Products/Release/Espresso"
+# Universal builds need full Xcode. With only the Command Line Tools,
+# build for this Mac's own chip instead.
+if [ -x /Library/Developer/SharedFrameworks/XCBuild.framework/Versions/A/Support/xcbuild ] \
+   || xcode-select -p 2>/dev/null | grep -q "Xcode.app"; then
+  swift build -c release --arch arm64 --arch x86_64
+  BIN=".build/apple/Products/Release/Espresso"
+else
+  echo "Full Xcode not found: building for this Mac only."
+  swift build -c release
+  BIN=".build/release/Espresso"
+fi
 
 APP="dist/Espresso.app"
 rm -rf dist
