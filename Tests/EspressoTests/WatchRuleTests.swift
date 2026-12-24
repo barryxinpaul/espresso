@@ -67,6 +67,18 @@ final class AwakeControllerTests: XCTestCase {
         XCTAssertFalse(awake.isActive)
     }
 
+    func testSaysWhyItWentOff() {
+        let awake = AwakeController(prefs: .shared)
+        var reasons: [OffReason] = []
+        awake.onOff = { reasons.append($0) }
+        awake.deactivate() // already off, so nothing to report
+        awake.activate(for: 1)
+        RunLoop.main.run(until: Date().addingTimeInterval(2.6))
+        awake.activate(for: nil)
+        awake.toggle()
+        XCTAssertEqual(reasons, [.timerEnded, .user])
+    }
+
     private func assertions() throws -> String {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")

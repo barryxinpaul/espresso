@@ -20,6 +20,7 @@ struct WatchRule {
     }
 
     mutating func wentOff(_ reason: OffReason) {
-        if wasRunning { userOverride = true }
+        // Only your own "off" counts. If a timer ends mid-call, the next check turns Espresso back on for the open app.
+        if reason == .user && wasRunning { userOverride = true }
     }
 }
