@@ -12,6 +12,7 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("ServiceManagement")
             ]
-        )
+        ),
+        .testTarget(name: "EspressoTests", dependencies: ["Espresso"], path: "Tests/EspressoTests")
     ]
 )

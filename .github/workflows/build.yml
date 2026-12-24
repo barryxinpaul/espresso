@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, fixes]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -15,6 +15,15 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Test
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee test.log | tail -60
+          grep -E "error:|Executed" test.log | sort -u | head -8 | sed 's/^/::notice::/'
+      - name: Show failures
+        if: failure()
+        run: grep -E "error:|failed|Executed" test.log | sort -u | head -9 | sed 's/^/::notice::/'
 
       - name: Build Espresso.app
         run: |

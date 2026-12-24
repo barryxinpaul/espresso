@@ -8,10 +8,7 @@ final class AppWatcher {
     private let prefs: Preferences
     private var observers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
-    /// Set when you switch Espresso off by hand while a watched app is running,
-    /// so it doesn't immediately switch itself back on.
-    private var userOverride = false
-    private var lastWatchedRunning = false
+    private var rule = WatchRule()
 
     init(awake: AwakeController, prefs: Preferences) {
         self.awake = awake
@@ -29,14 +26,11 @@ final class AppWatcher {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.evaluate() } }
             .store(in: &cancellables)
 
-        // Notice a manual "off" while a watched app is running.
-        awake.$isActive
-            .dropFirst()
-            .sink { [weak self] active in
-                guard let self else { return }
-                if !active && self.lastWatchedRunning { self.userOverride = true }
-            }
-            .store(in: &cancellables)
+        awake.onOff = { [weak self] reason in
+            self?.rule.wentOff(reason)
+            // A timer that ends while a watched app is open hands over to that app.
+            if reason == .timerEnded { self?.evaluate() }
+        }
 
         evaluate()
     }
@@ -52,20 +46,10 @@ final class AppWatcher {
             return watched.contains(id)
         }
 
-        if running && !lastWatchedRunning {
-            userOverride = false // a fresh launch resets the override
-        }
-        lastWatchedRunning = running
-
-        if running {
-            if !awake.isActive && !userOverride {
-                awake.activate(for: nil, source: .watchedApp)
-            }
-        } else {
-            userOverride = false
-            if awake.isActive && awake.source == .watchedApp {
-                awake.deactivate()
-            }
+        switch rule.update(running: running, isActive: awake.isActive, startedByWatcher: awake.source == .watchedApp) {
+        case .turnOn: awake.activate(for: nil, source: .watchedApp)
+        case .turnOff: awake.deactivate(.watchedAppsQuit)
+        case .none: break
         }
     }
 }

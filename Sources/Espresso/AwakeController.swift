@@ -13,6 +13,9 @@ final class AwakeController: NSObject, ObservableObject {
     /// Ticks once a second while a timer runs, so menus can show time left.
     @Published private(set) var now = Date()
 
+    /// Called after Espresso goes off, with the reason.
+    var onOff: ((OffReason) -> Void)?
+
     private let prefs: Preferences
     private var assertionID: IOPMAssertionID = 0
     private var activityID: IOPMAssertionID = 0
@@ -30,7 +33,7 @@ final class AwakeController: NSObject, ObservableObject {
             .sink { [weak self] _ in
                 guard let self, self.isActive else { return }
                 self.releaseAssertion()
-                self.createAssertion()
+                if !self.createAssertion() { self.deactivate(.user) }
             }
             .store(in: &cancellables)
     }
@@ -46,7 +49,11 @@ final class AwakeController: NSObject, ObservableObject {
 
     func activate(for duration: KeepAwakeDuration, source: Source = .manual) {
         releaseAssertion()
-        createAssertion()
+        // If macOS refuses, stay off: a filled cup must mean the Mac really is being kept awake.
+        guard createAssertion() else {
+            if isActive { deactivate(.user) }
+            return
+        }
         self.source = source
         isActive = true
         now = Date()
@@ -54,18 +61,20 @@ final class AwakeController: NSObject, ObservableObject {
         startTicker()
     }
 
-    func deactivate() {
+    func deactivate(_ reason: OffReason = .user) {
+        let wasActive = isActive
         releaseAssertion()
         ticker?.invalidate()
         ticker = nil
         isActive = false
         endDate = nil
         source = .manual
+        if wasActive { onOff?(reason) }
     }
 
     // MARK: - Assertions
 
-    private func createAssertion() {
+    private func createAssertion() -> Bool {
         // "PreventUserIdleDisplaySleep" keeps the screen on (and the system awake).
         // "PreventUserIdleSystemSleep" keeps only the system awake.
         let type = prefs.allowDisplaySleep ? "PreventUserIdleSystemSleep" : "PreventUserIdleDisplaySleep"
@@ -78,8 +87,10 @@ final class AwakeController: NSObject, ObservableObject {
         if result != kIOReturnSuccess {
             NSLog("Espresso: failed to create power assertion (\(result))")
             assertionID = 0
+            return false
         }
         declareActivityIfNeeded()
+        return true
     }
 
     private func releaseAssertion() {
@@ -120,7 +131,7 @@ final class AwakeController: NSObject, ObservableObject {
         tickCount += 1
         if tickCount % 30 == 0 { declareActivityIfNeeded() }
         if let end = endDate, now >= end {
-            deactivate()
+            deactivate(.timerEnded)
         }
     }
 }
